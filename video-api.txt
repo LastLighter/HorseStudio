@@ -355,3 +355,1156 @@ request_id string
 常见问题
 视频的宽高比如何确定？
 图生视频的宽高比自动跟随输入首帧图像，无需手动指定。与HappyHorse-文生视频不同，图生视频不支持 ratio 参数。
+
+HappyHorse文生视频模型，输入文本提示词生成物理真实、运动流畅的视频内容。
+
+适用范围
+为确保调用成功，请务必保证模型、endpoint URL 和 API Key 均属于同一地域。跨地域调用将会失败。
+
+选择模型：确认模型所属的地域。
+
+选择 URL：选择对应的地域 Endpoint URL，支持HTTP URL。
+
+配置 API Key：获取该地域的API Key，再配置API Key到环境变量。
+
+说明
+本文的示例代码适用于北京地域。
+
+HTTP调用
+文生视频任务耗时较长（通常为1-5分钟），API采用异步调用的方式。整个流程包含 "创建任务 -> 轮询获取" 两个核心步骤，具体如下：
+
+步骤1：创建任务获取任务ID
+北京新加坡
+POST https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis
+
+说明
+创建成功后，使用接口返回的 task_id 查询结果，task_id 有效期为 24 小时。请勿重复创建任务，轮询获取即可。
+
+新手指引请参见Postman。
+
+请求参数
+文生视频
+ 
+curl --location 'https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis' \
+    -H 'X-DashScope-Async: enable' \
+    -H "Authorization: Bearer $DASHSCOPE_API_KEY" \
+    -H 'Content-Type: application/json' \
+    -d '{
+    "model": "happyhorse-1.0-t2v",
+    "input": {
+        "prompt": "一座由硬纸板和瓶盖搭建的微型城市，在夜晚焕发出生机。一列硬纸板火车缓缓驶过，小灯点缀其间，照亮前路。"
+    },
+    "parameters": {
+        "resolution": "720P",
+        "ratio": "16:9",
+        "duration": 5
+    }
+}'
+Content-Type string （必选）
+
+请求内容类型。此参数必须设置为application/json。
+
+Authorization string（必选）
+
+请求身份认证。接口使用阿里云百炼API-Key进行身份认证。示例值：Bearer sk-xxxx。
+
+X-DashScope-Async string （必选）
+
+异步处理配置参数。HTTP请求只支持异步，必须设置为enable。
+
+重要
+缺少此请求头将报错：“current user api does not support synchronous calls”。
+
+请求体（Request Body）
+model string （必选）
+
+模型名称。
+
+可选值：
+
+happyhorse-1.0-t2v
+
+input object （必选）
+
+模型的输入信息。
+
+属性
+
+prompt string （必选）
+
+文本提示词，用于描述期望生成的视频内容。
+
+支持任何语言输入，长度不超过5000个非中文字符或2500个中文字符，超过部分将自动截断。
+
+parameters object （可选）
+
+视频处理参数，如设置视频分辨率、设置视频时长等。
+
+属性
+
+resolution string （可选）
+
+指定生成视频的分辨率档位。
+
+可选值：
+
+720P
+
+1080P：默认值。
+
+ratio string （可选）
+
+指定生成视频的宽高比。
+
+可选值：
+
+16:9：默认值。
+
+9:16
+
+1:1
+
+4:3
+
+3:4
+
+duration integer （可选）
+
+指定生成视频的时长，单位为秒。
+
+取值为[3, 15]之间的整数。默认值为5。
+
+watermark boolean （可选）
+
+是否在生成的视频上添加水印标识。水印位于视频右下角，文案固定为“Happy Horse”。
+
+true：默认值，添加水印。
+
+false：不添加水印。
+
+seed integer （可选）
+
+随机数种子，取值范围为[0, 2147483647]。
+
+未指定时，系统自动生成随机种子。若需提升生成结果的可复现性，建议固定seed值。
+
+请注意，由于模型生成具有概率性，即使使用相同 seed，也不能保证每次生成结果完全一致。
+
+响应参数
+成功响应异常响应
+请保存 task_id，用于查询任务状态与结果。
+
+ 
+{
+    "output": {
+        "task_status": "PENDING",
+        "task_id": "0385dc79-5ff8-4d82-bcb6-xxxxxx"
+    },
+    "request_id": "4909100c-7b5a-9f92-bfe5-xxxxxx"
+}
+output object
+
+任务输出信息。
+
+属性
+
+task_id string
+
+任务ID。查询有效期24小时。
+
+task_status string
+
+任务状态。
+
+枚举值
+
+PENDING：任务排队中
+
+RUNNING：任务处理中
+
+SUCCEEDED：任务执行成功
+
+FAILED：任务执行失败
+
+CANCELED：任务已取消
+
+UNKNOWN：任务不存在或状态未知
+
+request_id string
+
+请求唯一标识。可用于请求明细溯源和问题排查。
+
+code string
+
+请求失败的错误码。请求成功时不会返回此参数，详情请参见错误信息。
+
+message string
+
+请求失败的详细信息。请求成功时不会返回此参数，详情请参见错误信息。
+
+步骤2：根据任务ID查询结果
+北京新加坡
+GET https://dashscope.aliyuncs.com/api/v1/tasks/{task_id}
+
+说明
+轮询建议：视频生成过程约需数分钟，建议采用轮询机制，并设置合理的查询间隔（如 15 秒）来获取结果。
+
+任务状态流转：PENDING（排队中）→ RUNNING（处理中）→ SUCCEEDED（成功）/ FAILED（失败）。
+
+结果链接：任务成功后返回视频链接，有效期为 24 小时。建议在获取链接后立即下载并转存至永久存储（如阿里云 OSS）。
+
+task_id 有效期：24小时，超时后将无法查询结果，接口将返回任务状态为UNKNOWN。
+
+RPS 限制：查询接口默认RPS为20。如需更高频查询或事件通知，建议配置异步任务回调。
+
+更多操作：如需批量查询、取消任务等操作，请参见管理异步任务。
+
+请求参数
+查询任务结果
+将{task_id}完整替换为上一步接口返回的task_id的值。task_id查询有效期为24小时。
+
+ 
+curl -X GET https://dashscope.aliyuncs.com/api/v1/tasks/{task_id} \
+--header "Authorization: Bearer $DASHSCOPE_API_KEY"
+请求头（Headers）
+Authorization string（必选）
+
+请求身份认证。接口使用阿里云百炼API-Key进行身份认证。示例值：Bearer sk-xxxx。
+
+URL路径参数（Path parameters）
+task_id string（必选）
+
+任务ID。
+
+响应参数
+任务执行成功任务执行失败任务查询过期
+视频URL仅保留24小时，超时后会被自动清除，请及时保存生成的视频。
+
+ 
+{
+    "request_id": "99243b47-ec5f-9413-9993-xxxxxx",
+    "output": {
+        "task_id": "4673458e-28be-4a05-bf2a-xxxxxx",
+        "task_status": "SUCCEEDED",
+        "submit_time": "2026-04-20 17:55:17.075",
+        "scheduled_time": "2026-04-20 17:55:17.129",
+        "end_time": "2026-04-20 17:56:36.658",
+        "orig_prompt": "一座由硬纸板和瓶盖搭建的微型城市，在夜晚焕发出生机。一列硬纸板火车缓缓驶过，小灯点缀其间，照亮前路。",
+        "video_url": "https://dashscope-result.oss-cn-beijing.aliyuncs.com/xxx.mp4?Expires=xxx"
+    },
+    "usage": {
+        "duration": 5,
+        "input_video_duration": 0,
+        "output_video_duration": 5,
+        "video_count": 1,
+        "SR": 720,
+        "ratio": "16:9"
+    }
+}
+output object
+
+任务输出信息。
+
+属性
+
+task_id string
+
+任务ID。查询有效期24小时。
+
+task_status string
+
+任务状态。
+
+枚举值
+
+PENDING：任务排队中
+
+RUNNING：任务处理中
+
+SUCCEEDED：任务执行成功
+
+FAILED：任务执行失败
+
+CANCELED：任务已取消
+
+UNKNOWN：任务不存在或状态未知
+
+轮询过程中的状态流转：
+
+PENDING（排队中） → RUNNING（处理中）→ SUCCEEDED（成功）/ FAILED（失败）。
+
+初次查询状态通常为 PENDING（排队中）或 RUNNING（处理中）。
+
+当状态变为 SUCCEEDED 时，响应中将包含生成的视频url。
+
+若状态为 FAILED，请检查错误信息并重试。
+
+submit_time string
+
+任务提交时间。格式为 YYYY-MM-DD HH:mm:ss.SSS。
+
+scheduled_time string
+
+任务执行时间。格式为 YYYY-MM-DD HH:mm:ss.SSS。
+
+end_time string
+
+任务完成时间。格式为 YYYY-MM-DD HH:mm:ss.SSS。
+
+video_url string
+
+视频URL。仅在 task_status 为 SUCCEEDED 时返回。
+
+链接有效期24小时，可通过此URL下载视频。视频格式为MP4（H.264 编码）。
+
+orig_prompt string
+
+原始输入的prompt，对应请求参数prompt。
+
+code string
+
+请求失败的错误码。请求成功时不会返回此参数，详情请参见错误信息。
+
+message string
+
+请求失败的详细信息。请求成功时不会返回此参数，详情请参见错误信息。
+
+usage object
+
+输出信息统计，只对成功的结果计数。
+
+属性
+
+input_video_duration integer
+
+输入的视频的时长，单位秒。
+
+output_video_duration integer
+
+输出视频的时长，单位秒。
+
+duration integer
+
+总的视频时长，用于计费。
+
+SR integer
+
+输出视频的分辨率档位。
+
+ratio string
+
+输出视频的宽高比。
+
+video_count integer
+
+输出视频的数量。固定为1。
+
+request_id string
+
+请求唯一标识。可用于请求明细溯源和问题排查。
+
+HappyHorse-参考生视频模型支持传入多张参考图像，通过文本提示词描述场景，将图像中的主体角色融合生成一段流畅的视频。
+
+适用范围
+为确保调用成功，请务必保证模型、Endpoint URL 和 API Key 均属于同一地域。跨地域调用将会失败。
+
+选择模型：确认模型所属的地域。
+
+选择 URL：选择对应的地域 Endpoint URL，支持HTTP URL或 DashScope SDK URL。
+
+配置 API Key：选择地域并获取API Key，再配置API Key到环境变量。
+
+说明
+本文的示例代码适用于北京地域。
+
+HTTP调用
+由于参考生视频任务耗时较长（通常为1-5分钟），API采用异步调用。整个流程包含 "创建任务 -> 轮询获取" 两个核心步骤，具体如下：
+
+步骤1：创建任务获取任务ID
+北京新加坡
+POST https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis
+
+说明
+创建成功后，使用接口返回的 task_id 查询结果，task_id 有效期为 24 小时。请勿重复创建任务，轮询获取即可。
+
+新手指引请参见Postman。
+
+请求参数
+参考生视频（多图像）
+ 
+curl --location 'https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis' \
+    -H 'X-DashScope-Async: enable' \
+    -H "Authorization: Bearer $DASHSCOPE_API_KEY" \
+    -H 'Content-Type: application/json' \
+    -d '{
+    "model": "happyhorse-1.0-r2v",
+    "input": {
+        "prompt": "身着红色旗袍的女性character1，镜头先以侧面中景勾勒旗袍修身剪裁与S型曲线，随即切换至低角度仰拍，捕捉她轻抬玉手展开折扇character2时流苏耳坠character3随头部转动轻盈摆动的细节，最后推近至面部特写，定格在她指尖轻点扇骨、眼波流转间的含蓄风情，多视角全方位展现东方韵味。",
+        "media": [
+            {
+                "type": "reference_image",
+                "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/mvzfud/hh-v2v-girl.jpg"
+            },
+            {
+                "type": "reference_image",
+                "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/fvuihk/hh-v2v2-folding-fan.jpg"
+            },
+            {
+                "type": "reference_image",
+                "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260424/imerii/hh-v2v-earrings.jpg"
+            }
+        ]
+    },
+    "parameters": {
+        "resolution": "720P",
+        "ratio": "16:9",
+        "duration": 5
+    }
+}'
+请求头（Headers）
+Content-Type string （必选）
+
+请求内容类型。此参数必须设置为application/json。
+
+Authorization string（必选）
+
+请求身份认证。接口使用阿里云百炼API-Key进行身份认证。示例值：Bearer sk-xxxx。
+
+X-DashScope-Async string （必选）
+
+异步处理配置参数。HTTP请求只支持异步，必须设置为enable。
+
+重要
+缺少此请求头将报错：“current user api does not support synchronous calls”。
+
+请求体（Request Body）
+model string （必选）
+
+模型名称。
+
+固定值：happyhorse-1.0-r2v。
+
+input object （必选）
+
+输入的基本信息，包括参考图像和提示词。
+
+属性
+
+prompt string （必选）
+
+文本提示词。用来描述生成视频中期望包含的元素和视觉特点。
+
+支持任何语言输入，长度不超过5000个非中文字符或2500个中文字符，超过部分会自动截断。
+
+参考指代：在prompt中通过”character1、character2”标识指代media数组中对应位置的参考图像，顺序与media数组顺序一致。
+
+media array （必选）
+
+媒体素材列表，用于指定参考图像。
+
+数组的每个元素为一个媒体对象，包含 type和 url字段。
+
+按照数组顺序定义prompt中角色引用的顺序。
+
+数组中的第 1 个reference_image对应 character1，第 2 个对应 character2，以此类推。
+
+元素属性
+
+type string （必选）
+
+媒体素材类型。固定值为：
+
+reference_image：参考图像。
+
+素材限制：
+
+参考图像数量：1～9张。
+
+url string （必选）
+
+图像文件的URL地址，必须为公网可访问的URL。
+
+支持 HTTP 或 HTTPS 协议。
+
+示例值：https://xxx/xxx.jpg。
+
+图像限制：
+
+格式：JPEG、JPG、PNG、WEBP。
+
+分辨率：短边不低于400像素，推荐720P以上清晰图。避免传入过小、模糊或压缩过度的图像，影响效果。
+
+文件大小：不超过10MB。
+
+parameters object （可选）
+
+视频生成参数。如设置视频分辨率、宽高比、时长等。
+
+属性
+
+resolution string （可选）
+
+生成视频的分辨率档位。
+
+可选值：
+
+1080P：默认值。
+
+720P
+
+ratio string （可选）
+
+生成视频的宽高比。
+
+可选值：
+
+16:9：默认值。
+
+9:16
+
+3:4
+
+4:3
+
+1:1
+
+duration integer （可选）
+
+生成视频的时长，单位为秒。
+
+取值范围：3~15之间的整数。
+
+默认值：5。
+
+watermark boolean （可选）
+
+是否在生成的视频上添加水印标识。水印位于视频右下角，文案固定为“Happy Horse”。
+
+true：默认值，添加水印。
+
+false：不添加水印。
+
+seed integer （可选）
+
+随机数种子，取值范围为[0, 2147483647]。
+
+未指定时，系统自动生成随机种子。若需提升生成结果的可复现性，建议固定seed值。
+
+请注意，由于模型生成具有概率性，即使使用相同 seed，也不能保证每次生成结果完全一致。
+
+响应参数
+成功响应异常响应
+请保存 task_id，用于查询任务状态与结果。
+
+ 
+{
+    "output": {
+        "task_status": "PENDING",
+        "task_id": "0385dc79-5ff8-4d82-bcb6-xxxxxx"
+    },
+    "request_id": "4909100c-7b5a-9f92-bfe5-xxxxxx"
+}
+output object
+
+任务输出信息。
+
+属性
+
+task_id string
+
+任务ID。查询有效期24小时。
+
+task_status string
+
+任务状态。
+
+枚举值
+
+PENDING：任务排队中
+
+RUNNING：任务处理中
+
+SUCCEEDED：任务执行成功
+
+FAILED：任务执行失败
+
+CANCELED：任务已取消
+
+UNKNOWN：任务不存在或状态未知
+
+request_id string
+
+请求唯一标识。可用于请求明细溯源和问题排查。
+
+code string
+
+请求失败的错误码。请求成功时不会返回此参数，详情请参见错误信息。
+
+message string
+
+请求失败的详细信息。请求成功时不会返回此参数，详情请参见错误信息。
+
+步骤2：根据任务ID查询结果
+北京新加坡
+GET https://dashscope.aliyuncs.com/api/v1/tasks/{task_id}
+
+说明
+轮询建议：视频生成过程约需数分钟，建议采用轮询机制，并设置合理的查询间隔（如 15 秒）来获取结果。
+
+任务状态流转：PENDING（排队中）→ RUNNING（处理中）→ SUCCEEDED（成功）/ FAILED（失败）。
+
+task_id 有效期：24小时，超时后将无法查询结果，接口将返回任务状态为UNKNOWN。
+
+RPS 限制：查询接口默认RPS为20。如需更高频查询或事件通知，建议配置异步任务回调。
+
+更多操作：如需批量查询、取消任务等操作，请参见管理异步任务。
+
+请求参数
+查询任务结果
+将{task_id}完整替换为上一步接口返回的task_id的值。task_id查询有效期为24小时。
+
+ 
+curl -X GET https://dashscope.aliyuncs.com/api/v1/tasks/{task_id} \
+--header "Authorization: Bearer $DASHSCOPE_API_KEY"
+请求头（Headers）
+Authorization string（必选）
+
+请求身份认证。接口使用阿里云百炼API-Key进行身份认证。示例值：Bearer sk-xxxx。
+
+URL路径参数（Path parameters）
+task_id string（必选）
+
+任务ID。
+
+响应参数
+任务执行成功任务执行失败任务查询过期
+视频URL仅保留24小时，超时后会被自动清除，请及时保存生成的视频。
+
+ 
+{
+    "request_id": "35137489-2862-96cb-b6f2-xxxxxx",
+    "output": {
+        "task_id": "1469cfc3-3004-4d9e-ab10-xxxxxx",
+        "task_status": "SUCCEEDED",
+        "submit_time": "2026-04-25 15:03:25.848",
+        "scheduled_time": "2026-04-25 15:03:25.884",
+        "end_time": "2026-04-25 15:04:05.882",
+        "orig_prompt": "身着红色旗袍的女性character1，镜头先以侧面中景勾勒旗袍修身剪裁与S型曲线，随即切换至低角度仰拍，捕捉她轻抬玉手展开折扇character2时流苏耳坠character3随头部转动轻盈摆动的细节，最后推近至面部特写，定格在她指尖轻点扇骨、眼波流转间的含蓄风情，多视角全方位展现东方韵味。",
+        "video_url": "https://dashscope-result.oss-cn-beijing.aliyuncs.com/xxxx.mp4"
+    },
+    "usage": {
+        "duration": 5,
+        "input_video_duration": 0,
+        "output_video_duration": 5,
+        "video_count": 1,
+        "SR": 720,
+        "ratio": "16:9"
+    }
+}
+output object
+
+任务输出信息。
+
+属性
+
+task_id string
+
+任务ID。查询有效期24小时。
+
+task_status string
+
+任务状态。
+
+枚举值
+
+PENDING：任务排队中
+
+RUNNING：任务处理中
+
+SUCCEEDED：任务执行成功
+
+FAILED：任务执行失败
+
+CANCELED：任务已取消
+
+UNKNOWN：任务不存在或状态未知
+
+轮询过程中的状态流转：
+
+PENDING（排队中） → RUNNING（处理中）→ SUCCEEDED（成功）/ FAILED（失败）。
+
+初次查询状态通常为 PENDING（排队中）或 RUNNING（处理中）。
+
+当状态变为 SUCCEEDED 时，响应中将包含生成的视频url。
+
+若状态为 FAILED，请检查错误信息并重试。
+
+submit_time string
+
+任务提交时间。格式为 YYYY-MM-DD HH:mm:ss.SSS。
+
+scheduled_time string
+
+任务执行时间。格式为 YYYY-MM-DD HH:mm:ss.SSS。
+
+end_time string
+
+任务完成时间。格式为 YYYY-MM-DD HH:mm:ss.SSS。
+
+video_url string
+
+视频URL。仅在 task_status 为 SUCCEEDED 时返回。
+
+链接有效期24小时，可通过此URL下载视频。视频格式为MP4（H.264 编码）。
+
+orig_prompt string
+
+原始输入的prompt，对应请求参数prompt。
+
+code string
+
+请求失败的错误码。请求成功时不会返回此参数，详情请参见错误信息。
+
+message string
+
+请求失败的详细信息。请求成功时不会返回此参数，详情请参见错误信息。
+
+usage object
+
+输出信息统计。只对成功的结果计数。
+
+属性
+
+duration integer
+
+生成视频的总视频时长，用于计费。
+
+input_video_duration integer
+
+输入视频的总时长，单位为秒。参考生视频中固定为0。
+
+output_video_duration integer
+
+输出视频的总时长，单位为秒。
+
+ratio string
+
+生成视频的宽高比。
+
+SR integer
+
+生成视频的分辨率档位。
+
+video_count integer
+
+生成视频的数量。固定为1。
+
+request_id string
+
+请求唯一标识。可用于请求明细溯源和问题排查。
+
+HappyHorse 视频编辑模型支持输入视频与参考图，结合文本指令完成风格变换、局部替换等编辑任务。
+
+适用范围
+为确保调用成功，请务必保证模型、Endpoint URL 和 API Key 均属于同一地域。跨地域调用将会失败。
+
+选择模型：确认模型所属的地域。
+
+选择 URL：选择对应的地域 Endpoint URL，支持HTTP URL。
+
+配置 API Key：选择地域并获取API Key，再配置API Key到环境变量。
+
+说明
+本文的示例代码适用于北京地域。
+
+HTTP调用
+由于视频编辑任务耗时较长（通常为1-5分钟），API采用异步调用。整个流程包含 "创建任务 -> 轮询获取" 两个核心步骤，具体如下：
+
+步骤1：创建任务获取任务ID
+北京新加坡
+POST https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis
+
+说明
+创建成功后，使用接口返回的 task_id 查询结果，task_id 有效期为 24 小时。请勿重复创建任务，轮询获取即可。
+
+新手指引请参见Postman。
+
+请求参数
+视频编辑（指令+参考图）
+ 
+curl --location 'https://dashscope.aliyuncs.com/api/v1/services/aigc/video-generation/video-synthesis' \
+    -H 'X-DashScope-Async: enable' \
+    -H "Authorization: Bearer $DASHSCOPE_API_KEY" \
+    -H 'Content-Type: application/json' \
+    -d '{
+    "model": "happyhorse-1.0-video-edit",
+    "input": {
+        "prompt": "让视频中的马头人身角色穿上图片中的条纹毛衣",
+        "media": [
+            {
+                "type": "video",
+                "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260409/dozxak/Wan_Video_Edit_33_1.mp4"
+            },
+            {
+                "type": "reference_image",
+                "url": "https://help-static-aliyun-doc.aliyuncs.com/file-manage-files/zh-CN/20260415/hynnff/wan-video-edit-clothes.webp"
+            }
+        ]
+    },
+    "parameters": {
+        "resolution": "720P"
+    }
+}'
+请求头（Headers）
+Content-Type string （必选）
+
+请求内容类型。此参数必须设置为application/json。
+
+Authorization string（必选）
+
+请求身份认证。接口使用阿里云百炼API-Key进行身份认证。示例值：Bearer sk-xxxx。
+
+X-DashScope-Async string （必选）
+
+异步处理配置参数。HTTP请求只支持异步，必须设置为enable。
+
+重要
+缺少此请求头将报错：“current user api does not support synchronous calls”。
+
+请求体（Request Body）
+model string （必选）
+
+模型名称。
+
+固定值：happyhorse-1.0-video-edit。
+
+input object （必选）
+
+输入的基本信息，包括待编辑的视频、参考图片和提示词。
+
+属性
+
+prompt string （必选）
+
+文本提示词。用来描述对视频的编辑意图，如风格转换、局部替换等。
+
+支持任何语言输入，长度不超过5000个非中文字符或2500个中文字符，超过部分会自动截断。
+
+media array （必选）
+
+媒体素材列表，用于指定待编辑的视频和参考图像。
+
+数组必须包含1个 video 类型元素；可选包含0~5个 reference_image 类型元素。
+
+元素属性
+
+type string （必选）
+
+媒体素材类型。可选值为：
+
+video：必传。待编辑的视频。
+
+reference_image：可选。参考图像。
+
+素材限制：
+
+视频数量：有且仅有1个。
+
+参考图像数量：0～5张。
+
+url string （必选）
+
+媒体素材的URL地址。
+
+传入视频（type=video）
+
+待编辑的视频URL，必须为公网可访问的URL。
+
+支持 HTTP 和 HTTPS 协议。
+
+示例值：https://xxx/xxx.mp4。
+
+视频限制：
+
+格式：MP4、MOV（建议H.264编码）。
+
+时长：3~60秒。
+
+分辨率：长边不超过2160像素，短边不小于320像素。
+
+宽高比：1:2.5~2.5:1。
+
+文件大小：不超过100MB。
+
+帧率：大于8fps。
+
+说明
+输出视频时长：3~15秒。
+
+当输入视频不超过 15 秒时，输出视频时长与输入视频保持一致。
+
+当输入视频超过 15 秒时，系统会从头开始自动截取前 15 秒作为有效片段，因此最长输出为 15 秒。
+
+传入图像（type=reference_image）
+
+参考图像的URL，必须为公网可访问的URL。
+
+支持 HTTP 或 HTTPS 协议。
+
+示例值：https://xxx/xxx.png。
+
+图像限制：
+
+格式：JPEG、JPG、PNG、WEBP。
+
+分辨率：宽高尺寸不小于300像素。
+
+宽高比：1:2.5~2.5:1。
+
+文件大小：不超过10MB。
+
+parameters object （可选）
+
+视频编辑参数。如设置视频分辨率等。
+
+属性
+
+resolution string （可选）
+
+生成视频的分辨率档位。
+
+可选值：
+
+1080P：默认值。
+
+720P
+
+watermark boolean （可选）
+
+是否在生成的视频上添加水印标识。水印位于视频右下角，文案固定为“Happy Horse”。
+
+true：默认值，添加水印。
+
+false：不添加水印。
+
+audio_setting string （可选）
+
+声音控制。
+
+auto：默认值，由模型自行控制。
+
+origin：保留输入视频的原始声音。
+
+seed integer （可选）
+
+随机数种子，取值范围为[0, 2147483647]。
+
+未指定时，系统自动生成随机种子。若需提升生成结果的可复现性，建议固定seed值。
+
+请注意，由于模型生成具有概率性，即使使用相同 seed，也不能保证每次生成结果完全一致。
+
+响应参数
+成功响应异常响应
+请保存 task_id，用于查询任务状态与结果。
+
+ 
+{
+    "output": {
+        "task_status": "PENDING",
+        "task_id": "0385dc79-5ff8-4d82-bcb6-xxxxxx"
+    },
+    "request_id": "4909100c-7b5a-9f92-bfe5-xxxxxx"
+}
+output object
+
+任务输出信息。
+
+属性
+
+task_id string
+
+任务ID。查询有效期24小时。
+
+task_status string
+
+任务状态。
+
+枚举值
+
+PENDING：任务排队中
+
+RUNNING：任务处理中
+
+SUCCEEDED：任务执行成功
+
+FAILED：任务执行失败
+
+CANCELED：任务已取消
+
+UNKNOWN：任务不存在或状态未知
+
+request_id string
+
+请求唯一标识。可用于请求明细溯源和问题排查。
+
+code string
+
+请求失败的错误码。请求成功时不会返回此参数，详情请参见错误信息。
+
+message string
+
+请求失败的详细信息。请求成功时不会返回此参数，详情请参见错误信息。
+
+步骤2：根据任务ID查询结果
+北京新加坡
+GET https://dashscope.aliyuncs.com/api/v1/tasks/{task_id}
+
+说明
+轮询建议：视频编辑过程约需数分钟，建议采用轮询机制，并设置合理的查询间隔（如 15 秒）来获取结果。
+
+任务状态流转：PENDING（排队中）→ RUNNING（处理中）→ SUCCEEDED（成功）/ FAILED（失败）。
+
+task_id 有效期：24小时，超时后将无法查询结果，接口将返回任务状态为UNKNOWN。
+
+RPS 限制：查询接口默认RPS为20。如需更高频查询或事件通知，建议配置异步任务回调。
+
+更多操作：如需批量查询、取消任务等操作，请参见管理异步任务。
+
+请求参数
+查询任务结果
+将{task_id}完整替换为上一步接口返回的task_id的值。task_id查询有效期为24小时。
+
+ 
+curl -X GET https://dashscope.aliyuncs.com/api/v1/tasks/{task_id} \
+--header "Authorization: Bearer $DASHSCOPE_API_KEY"
+请求头（Headers）
+Authorization string（必选）
+
+请求身份认证。接口使用阿里云百炼API-Key进行身份认证。示例值：Bearer sk-xxxx。
+
+URL路径参数（Path parameters）
+task_id string（必选）
+
+任务ID。
+
+响应参数
+任务执行成功任务执行失败任务查询过期
+视频URL仅保留24小时，超时后会被自动清除，请及时保存生成的视频。
+
+ 
+{
+    "request_id": "c11018a8-3f83-9591-a636-xxxxxx",
+    "output": {
+        "task_id": "051c7b40-b2c5-4341-aee4-xxxxxx",
+        "task_status": "SUCCEEDED",
+        "submit_time": "2026-04-26 14:13:14.373",
+        "scheduled_time": "2026-04-26 14:13:14.419",
+        "end_time": "2026-04-26 14:14:13.679",
+        "orig_prompt": "让视频中的马头人身角色穿上图片中的条纹毛衣",
+        "video_url": "https://dashscope-result.oss-cn-beijing.aliyuncs.com/xxxx.mp4"
+    },
+    "usage": {
+        "duration": 13.24,
+        "input_video_duration": 6.62,
+        "output_video_duration": 6.62,
+        "video_count": 1,
+        "SR": 720
+    }
+}
+output object
+
+任务输出信息。
+
+属性
+
+task_id string
+
+任务ID。查询有效期24小时。
+
+task_status string
+
+任务状态。
+
+枚举值
+
+PENDING：任务排队中
+
+RUNNING：任务处理中
+
+SUCCEEDED：任务执行成功
+
+FAILED：任务执行失败
+
+CANCELED：任务已取消
+
+UNKNOWN：任务不存在或状态未知
+
+轮询过程中的状态流转：
+
+PENDING（排队中） → RUNNING（处理中）→ SUCCEEDED（成功）/ FAILED（失败）。
+
+初次查询状态通常为 PENDING（排队中）或 RUNNING（处理中）。
+
+当状态变为 SUCCEEDED 时，响应中将包含生成的视频url。
+
+若状态为 FAILED，请检查错误信息并重试。
+
+submit_time string
+
+任务提交时间。格式为 YYYY-MM-DD HH:mm:ss.SSS。
+
+scheduled_time string
+
+任务执行时间。格式为 YYYY-MM-DD HH:mm:ss.SSS。
+
+end_time string
+
+任务完成时间。格式为 YYYY-MM-DD HH:mm:ss.SSS。
+
+video_url string
+
+视频URL。仅在 task_status 为 SUCCEEDED 时返回。
+
+链接有效期24小时，可通过此URL下载视频。视频格式为MP4（H.264 编码）。
+
+orig_prompt string
+
+原始输入的prompt，对应请求参数prompt。
+
+code string
+
+请求失败的错误码。请求成功时不会返回此参数，详情请参见错误信息。
+
+message string
+
+请求失败的详细信息。请求成功时不会返回此参数，详情请参见错误信息。
+
+usage object
+
+输出信息统计。只对成功的结果计数。
+
+属性
+
+duration float
+
+生成视频的总视频时长，用于计费。
+
+SR integer
+
+生成视频的分辨率档位。
+
+output_video_duration float
+
+输出视频的时长，单位秒。
+
+input_video_duration float
+
+输入视频的时长，单位秒。
+
+video_count integer
+
+生成视频的数量。固定为1。
+
+request_id string
+
+请求唯一标识。可用于请求明细溯源和问题排查。

@@ -4,12 +4,22 @@ import { signIn, signOut, useSession } from "next-auth/react";
 import { useMemo, useState } from "react";
 
 import { MAX_SAVED_VIDEOS_PER_USER, VIDEO_RETENTION_HOURS, isVideoExpired } from "@/lib/video-policy";
+import {
+  VIDEO_RATIOS,
+  type VideoAudioSetting,
+  type VideoMedia,
+  type VideoMode,
+  type VideoRatio,
+  type VideoResolution,
+} from "@/lib/video-models";
 
 type Job = {
   id: string;
   status: string;
+  generationMode?: string;
   prompt: string;
   resolution: string;
+  ratio: string | null;
   duration: number;
   resultVideoUrl: string | null;
   temporaryVideoUrl: string | null;
@@ -32,18 +42,29 @@ const creationModes = [
     prompt: "一匹骏马在黄昏海边奔跑，电影感镜头，低机位跟拍",
   },
   {
-    id: "story",
-    name: "分镜续写",
-    description: "用一句话补全镜头节奏、景别和氛围",
-    prompt: "近景展示马鬃随风飘动，随后镜头拉远，展现开阔草原和金色夕阳",
+    id: "text",
+    name: "文生视频",
+    description: "只输入文字，直接生成指定比例的视频",
+    prompt: "一匹黑马穿过晨雾森林，电影级光影，慢动作跟拍，真实物理运动",
   },
   {
-    id: "product",
-    name: "商品短片",
-    description: "适合电商、品牌展示和社媒广告素材",
-    prompt: "一匹优雅白马穿过极简展厅，柔和自然光，品牌广告质感",
+    id: "reference",
+    name: "参考生视频",
+    description: "上传 1-9 张参考图，用 character1 等指代主体",
+    prompt: "character1 在开阔草原奔跑，镜头低角度跟拍，阳光穿过尘土，电影广告质感",
   },
-] as const;
+  {
+    id: "edit",
+    name: "视频编辑",
+    description: "上传待编辑视频，可追加参考图做风格或局部替换",
+    prompt: "让视频中的马匹换成参考图里的装饰风格，保持原始运动轨迹和镜头节奏",
+  },
+] as const satisfies ReadonlyArray<{
+  id: VideoMode;
+  name: string;
+  description: string;
+  prompt: string;
+}>;
 
 const sideNavItems = ["工作台", "探索", "套餐", "任务"];
 
@@ -95,6 +116,39 @@ function getStatusLabel(status: string) {
   return labels[status] ?? status;
 }
 
+function UploadLabel({
+  id,
+  title,
+  hint,
+  previewUrl,
+  compact = false,
+}: {
+  id: string;
+  title: string;
+  hint: string;
+  previewUrl?: string;
+  compact?: boolean;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className={`flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[var(--whisper-border)] bg-white px-3 text-center text-sm font-semibold hover:border-[var(--focus-blue)] ${
+        compact ? "h-16" : "h-36"
+      }`}
+    >
+      {previewUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={previewUrl} alt="已上传素材预览" className="h-full w-full rounded-lg object-cover" />
+      ) : (
+        <>
+          <span>{title}</span>
+          <span className="mt-1 text-xs font-normal text-[var(--text-muted)]">{hint}</span>
+        </>
+      )}
+    </label>
+  );
+}
+
 export function HorseVideoApp() {
   const { status } = useSession();
   const signedIn = status === "authenticated";
@@ -108,12 +162,14 @@ export function HorseVideoApp() {
   const [pollingId, setPollingId] = useState<string | null>(null);
 
   const [prompt, setPrompt] = useState("一匹骏马在黄昏海边奔跑，电影感镜头");
-  const [imageUrl, setImageUrl] = useState("");
-  const [resolution, setResolution] = useState<"720P" | "1080P">("1080P");
+  const [media, setMedia] = useState<VideoMedia[]>([]);
+  const [resolution, setResolution] = useState<VideoResolution>("1080P");
+  const [ratio, setRatio] = useState<VideoRatio>("16:9");
   const [duration, setDuration] = useState(5);
   const [watermark, setWatermark] = useState(true);
+  const [audioSetting, setAudioSetting] = useState<VideoAudioSetting>("auto");
   const [message, setMessage] = useState("");
-  const [activeMode, setActiveMode] = useState<(typeof creationModes)[number]["id"]>("image");
+  const [activeMode, setActiveMode] = useState<VideoMode>("image");
 
   const currentJob = useMemo(
     () => (pollingId ? jobs.find((job) => job.id === pollingId) : null),
@@ -124,6 +180,32 @@ export function HorseVideoApp() {
     const normalizedDuration = Math.max(3, Math.min(duration, 15));
     return normalizedDuration * (resolution === "1080P" ? 2 : 1);
   }, [duration, resolution]);
+
+  const activeMedia = useMemo(() => {
+    if (activeMode === "text") {
+      return [];
+    }
+
+    if (activeMode === "image") {
+      return media.filter((item) => item.type === "first_frame").slice(0, 1);
+    }
+
+    if (activeMode === "reference") {
+      return media.filter((item) => item.type === "reference_image").slice(0, 9);
+    }
+
+    const sourceVideo = media.find((item) => item.type === "video");
+    const referenceImages = media.filter((item) => item.type === "reference_image").slice(0, 5);
+    return sourceVideo ? [sourceVideo, ...referenceImages] : referenceImages;
+  }, [activeMode, media]);
+
+  const canCreate =
+    signedIn &&
+    !!prompt.trim() &&
+    (activeMode === "text" ||
+      (activeMode === "image" && activeMedia.length === 1) ||
+      (activeMode === "reference" && activeMedia.length >= 1) ||
+      (activeMode === "edit" && activeMedia.some((item) => item.type === "video")));
 
   async function loadOverview() {
     setLoadingOverview(true);
@@ -162,7 +244,7 @@ export function HorseVideoApp() {
     }
   }
 
-  async function uploadImage(file: File) {
+  async function uploadMedia(file: File, type: VideoMedia["type"]) {
     setUploading(true);
     setMessage("");
     try {
@@ -176,8 +258,24 @@ export function HorseVideoApp() {
       if (!res.ok) {
         throw new Error(data.error ?? "上传失败");
       }
-      setImageUrl(data.url);
-      setMessage("首帧上传成功");
+      const nextMedia = { type, url: data.url } satisfies VideoMedia;
+      setMedia((current) => {
+        if (type === "first_frame") {
+          return [nextMedia, ...current.filter((item) => item.type !== "first_frame")];
+        }
+
+        if (type === "video") {
+          return [nextMedia, ...current.filter((item) => item.type !== "video")];
+        }
+
+        const references = current.filter((item) => item.type === "reference_image");
+        const limit = activeMode === "edit" ? 5 : 9;
+        if (references.length >= limit) {
+          return current;
+        }
+        return [...current, nextMedia];
+      });
+      setMessage(type === "video" ? "视频上传成功" : "图片上传成功");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "上传失败");
     } finally {
@@ -194,10 +292,13 @@ export function HorseVideoApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           prompt,
-          imageUrl,
+          mode: activeMode,
+          media: activeMedia,
           resolution,
+          ratio: activeMode === "text" || activeMode === "reference" ? ratio : undefined,
           duration,
           watermark,
+          audioSetting: activeMode === "edit" ? audioSetting : undefined,
         }),
       });
       const data = await res.json();
@@ -330,15 +431,15 @@ export function HorseVideoApp() {
               AI Video Studio
             </span>
             <h1 className="mx-auto mt-6 max-w-3xl text-4xl font-bold leading-none tracking-[-1.2px] md:text-6xl md:tracking-[-2.125px]">
-              用一张首帧图，生成有镜头感的马主题视频
+              用文字、图片或视频，生成有镜头感的马主题视频
             </h1>
             <p className="mx-auto mt-5 max-w-2xl text-lg font-medium leading-7 text-[var(--text-secondary)]">
-              保留原产品的图生视频、点数计费和任务保存能力，把入口改成更轻的创作面板：先选场景，再上传首帧，最后一键生成。
+              已适配 HappyHorse 图生、文生、参考生和视频编辑模型：先选类型，再补充素材与参数，最后一键生成。
             </p>
           </div>
 
           <div className="relative mx-auto mt-10 max-w-4xl rounded-2xl border border-[var(--whisper-border)] bg-white p-3 shadow-[var(--card-shadow)]">
-            <div className="grid gap-2 rounded-xl bg-[var(--surface-warm)] p-2 md:grid-cols-3">
+            <div className="grid gap-2 rounded-xl bg-[var(--surface-warm)] p-2 md:grid-cols-4">
               {creationModes.map((mode) => (
                 <button
                   key={mode.id}
@@ -378,42 +479,99 @@ export function HorseVideoApp() {
               </div>
 
               <div className="rounded-xl border border-[var(--whisper-border)] bg-[var(--surface-warm)] p-4">
-                <label
-                  htmlFor="first-frame"
-                  className="flex h-36 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-[var(--whisper-border)] bg-white px-3 text-center text-sm font-semibold hover:border-[var(--focus-blue)]"
-                >
-                  {imageUrl ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={imageUrl} alt="已上传首帧预览" className="h-full w-full rounded-lg object-cover" />
-                  ) : (
-                    <>
-                      <span>上传首帧图片</span>
-                      <span className="mt-1 text-xs font-normal text-[var(--text-muted)]">PNG / JPG / WEBP</span>
-                    </>
-                  )}
-                </label>
-                <input
-                  id="first-frame"
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp"
-                  onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    if (file) {
-                      void uploadImage(file);
-                    }
-                  }}
-                  className="sr-only"
-                />
+                {activeMode === "text" ? (
+                  <div className="flex h-36 flex-col justify-center rounded-xl border border-dashed border-[var(--whisper-border)] bg-white px-4 text-sm text-[var(--text-secondary)]">
+                    文生视频无需上传素材。可在下方选择画面比例，适合快速生成不同平台尺寸。
+                  </div>
+                ) : null}
+
+                {activeMode === "image" ? (
+                  <>
+                    <UploadLabel
+                      id="first-frame"
+                      title="上传首帧图片"
+                      hint="PNG / JPG / WEBP，1 张"
+                      previewUrl={activeMedia[0]?.url}
+                    />
+                    <input
+                      id="first-frame"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) {
+                          void uploadMedia(file, "first_frame");
+                        }
+                      }}
+                      className="sr-only"
+                    />
+                  </>
+                ) : null}
+
+                {activeMode === "reference" ? (
+                  <>
+                    <UploadLabel id="reference-images" title="上传参考图" hint="PNG / JPG / WEBP，最多 9 张" />
+                    <input
+                      id="reference-images"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      multiple
+                      onChange={(event) => {
+                        Array.from(event.target.files ?? []).forEach((file) => void uploadMedia(file, "reference_image"));
+                      }}
+                      className="sr-only"
+                    />
+                  </>
+                ) : null}
+
+                {activeMode === "edit" ? (
+                  <div className="grid gap-2">
+                    <UploadLabel id="edit-video" title="上传待编辑视频" hint="MP4 / MOV，1 个，最大 100MB" />
+                    <input
+                      id="edit-video"
+                      type="file"
+                      accept="video/mp4,video/quicktime"
+                      onChange={(event) => {
+                        const file = event.target.files?.[0];
+                        if (file) {
+                          void uploadMedia(file, "video");
+                        }
+                      }}
+                      className="sr-only"
+                    />
+                    <UploadLabel id="edit-references" title="可选参考图" hint="最多 5 张" compact />
+                    <input
+                      id="edit-references"
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      multiple
+                      onChange={(event) => {
+                        Array.from(event.target.files ?? []).forEach((file) => void uploadMedia(file, "reference_image"));
+                      }}
+                      className="sr-only"
+                    />
+                  </div>
+                ) : null}
+
+                {activeMedia.length > 0 ? (
+                  <div className="mt-3 grid grid-cols-3 gap-2">
+                    {activeMedia.map((item) => (
+                      <div key={`${item.type}-${item.url}`} className="rounded-lg border border-[var(--whisper-border)] bg-white p-2 text-xs text-[var(--text-muted)]">
+                        {item.type === "video" ? "源视频" : item.type === "first_frame" ? "首帧" : "参考图"}
+                      </div>
+                    ))}
+                  </div>
+                ) : null}
                 {uploading ? <p className="mt-2 text-xs text-[var(--text-secondary)]">上传中...</p> : null}
               </div>
             </div>
 
-            <div className="mt-3 grid gap-3 rounded-xl border border-[var(--whisper-border)] p-3 md:grid-cols-[1fr_1fr_1fr_auto]">
+            <div className="mt-3 grid gap-3 rounded-xl border border-[var(--whisper-border)] p-3 md:grid-cols-[1fr_1fr_1fr_1fr_auto]">
               <label className="text-sm font-semibold">
                 分辨率
                 <select
                   value={resolution}
-                  onChange={(event) => setResolution(event.target.value as "720P" | "1080P")}
+                  onChange={(event) => setResolution(event.target.value as VideoResolution)}
                   className="mt-1 w-full rounded-[4px] border border-[#dddddd] bg-white p-2 text-sm"
                 >
                   <option value="720P">720P</option>
@@ -431,6 +589,35 @@ export function HorseVideoApp() {
                   className="mt-1 w-full rounded-[4px] border border-[#dddddd] bg-white p-2 text-sm"
                 />
               </label>
+              {activeMode === "text" || activeMode === "reference" ? (
+                <label className="text-sm font-semibold">
+                  画面比例
+                  <select
+                    value={ratio}
+                    onChange={(event) => setRatio(event.target.value as VideoRatio)}
+                    className="mt-1 w-full rounded-[4px] border border-[#dddddd] bg-white p-2 text-sm"
+                  >
+                    {VIDEO_RATIOS.map((item) => (
+                      <option key={item} value={item}>
+                        {item}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+              {activeMode === "edit" ? (
+                <label className="text-sm font-semibold">
+                  声音
+                  <select
+                    value={audioSetting}
+                    onChange={(event) => setAudioSetting(event.target.value as VideoAudioSetting)}
+                    className="mt-1 w-full rounded-[4px] border border-[#dddddd] bg-white p-2 text-sm"
+                  >
+                    <option value="auto">模型自动控制</option>
+                    <option value="origin">保留原声</option>
+                  </select>
+                </label>
+              ) : null}
               <label className="flex items-center gap-2 self-end rounded-[4px] border border-[var(--whisper-border)] bg-white px-3 py-2 text-sm font-semibold">
                 <input
                   type="checkbox"
@@ -442,7 +629,7 @@ export function HorseVideoApp() {
               <div className="flex flex-col justify-end">
                 <span className="mb-1 text-xs text-[var(--text-muted)]">预计消耗 {selectedCost} 点</span>
                 <button
-                  disabled={creating || !signedIn || !imageUrl || !prompt.trim()}
+                  disabled={creating || !canCreate}
                   onClick={() => void createJob()}
                   className="rounded-[4px] bg-[var(--brand-blue)] px-5 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-blue-active)] disabled:cursor-not-allowed disabled:opacity-50"
                 >

@@ -1,16 +1,45 @@
 import { getEnv } from "@/lib/env";
+import type { VideoAudioSetting, VideoMedia, VideoMode, VideoRatio, VideoResolution } from "@/lib/video-models";
 
 const env = getEnv();
 const baseUrl = env.DASHSCOPE_BASE_URL.replace(/\/$/, "");
 
+const modelByMode: Record<VideoMode, string> = {
+  image: "happyhorse-1.0-i2v",
+  text: "happyhorse-1.0-t2v",
+  reference: "happyhorse-1.0-r2v",
+  edit: "happyhorse-1.0-video-edit",
+};
+
 type CreateTaskInput = {
+  mode: VideoMode;
   prompt: string;
-  imageUrl: string;
-  resolution: "720P" | "1080P";
+  media: VideoMedia[];
+  resolution: VideoResolution;
   duration: number;
   watermark: boolean;
+  ratio?: VideoRatio;
+  audioSetting?: VideoAudioSetting;
   seed?: number;
 };
+
+function buildTaskBody(input: CreateTaskInput) {
+  return {
+    model: modelByMode[input.mode],
+    input: {
+      prompt: input.prompt,
+      ...(input.mode === "text" ? {} : { media: input.media }),
+    },
+    parameters: {
+      resolution: input.resolution,
+      ...(input.mode === "edit" ? {} : { duration: input.duration }),
+      ...(["text", "reference"].includes(input.mode) && input.ratio ? { ratio: input.ratio } : {}),
+      ...(input.mode === "edit" && input.audioSetting ? { audio_setting: input.audioSetting } : {}),
+      watermark: input.watermark,
+      seed: input.seed,
+    },
+  };
+}
 
 export async function createVideoTask(input: CreateTaskInput) {
   const response = await fetch(
@@ -22,19 +51,7 @@ export async function createVideoTask(input: CreateTaskInput) {
         Authorization: `Bearer ${env.DASHSCOPE_API_KEY}`,
         "X-DashScope-Async": "enable",
       },
-      body: JSON.stringify({
-        model: "happyhorse-1.0-i2v",
-        input: {
-          prompt: input.prompt,
-          media: [{ type: "first_frame", url: input.imageUrl }],
-        },
-        parameters: {
-          resolution: input.resolution,
-          duration: input.duration,
-          watermark: input.watermark,
-          seed: input.seed,
-        },
-      }),
+      body: JSON.stringify(buildTaskBody(input)),
     },
   );
 

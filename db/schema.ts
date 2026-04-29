@@ -120,11 +120,15 @@ export const videoJobs = pgTable("video_jobs", {
   userId: text("user_id")
     .notNull()
     .references(() => users.id, { onDelete: "cascade" }),
+  generationMode: text("generation_mode").default("image").notNull(),
   prompt: text("prompt").notNull(),
-  inputImageUrl: text("input_image_url").notNull(),
+  inputImageUrl: text("input_image_url"),
+  inputMedia: text("input_media"),
   resolution: text("resolution").default("1080P").notNull(),
+  ratio: text("ratio"),
   duration: integer("duration").default(5).notNull(),
   watermark: boolean("watermark").default(true).notNull(),
+  audioSetting: text("audio_setting"),
   seed: integer("seed"),
   creditsCost: integer("credits_cost").notNull(),
   holdLedgerId: uuid("hold_ledger_id").references(() => creditLedger.id, {
