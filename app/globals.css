@@ -2,7 +2,19 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #171717;
+  --foreground: rgba(0, 0, 0, 0.95);
+  --surface-warm: #f6f5f4;
+  --text-secondary: #615d59;
+  --text-muted: #a39e98;
+  --brand-blue: #0075de;
+  --brand-blue-active: #005bab;
+  --focus-blue: #097fe8;
+  --whisper-border: rgba(0, 0, 0, 0.1);
+  --card-shadow:
+    rgba(0, 0, 0, 0.04) 0px 4px 18px,
+    rgba(0, 0, 0, 0.027) 0px 2.025px 7.84688px,
+    rgba(0, 0, 0, 0.02) 0px 0.8px 2.925px,
+    rgba(0, 0, 0, 0.01) 0px 0.175px 1.04062px;
 }
 
 @theme inline {
@@ -12,15 +24,20 @@
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
-}
-
 body {
   background: var(--background);
   color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+  font-family: var(--font-geist-sans), Inter, -apple-system, system-ui, Segoe UI, Helvetica, Arial, sans-serif;
+}
+
+a {
+  color: var(--brand-blue);
+}
+
+.card-shadow {
+  box-shadow: var(--card-shadow);
+}
+
+.whisper-border {
+  border: 1px solid var(--whisper-border);
 }
